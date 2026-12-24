@@ -1,97 +1,142 @@
-use std::rc::Rc;
+use std::ops::Range;
 
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Style},
-    widgets::{Block, Padding, Paragraph, Wrap},
+    layout::{Constraint, Direction, Layout},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
-use tui_textarea::{CursorMove, TextArea};
 
 use crate::app::App;
+use crate::game::{GameInstance, Status, ARENA_ROW_WIDTH, COLUMN_COUNT, ROW_COUNT};
+
+const ADDRESS_WIDTH: u16 = 7;
+const COLUMN_WIDTH: u16 = ADDRESS_WIDTH + 1 + ARENA_ROW_WIDTH as u16;
+const COLUMN_GAP: u16 = 2;
+const LOG_WIDTH: u16 = 14;
+const MIN_WIDTH: u16 = COLUMN_COUNT as u16 * (COLUMN_WIDTH + COLUMN_GAP) + LOG_WIDTH;
+const HEADER_HEIGHT: u16 = 4;
+const FOOTER_HEIGHT: u16 = 1;
 
 pub fn draw(f: &mut Frame, app: &App) {
     let game = app.game.as_ref().unwrap();
-    let game_layout = game_layout(f);
-    f.render_widget(text("RobCo Mainframe (TM)"), game_layout[0]);
-    f.render_widget(text("Password Required"), game_layout[1]);
-    f.render_widget(
-        text(&format!(
-            "Attempts Remaining: {}",
-            game.attempts_remaining()
-        )),
-        game_layout[2],
-    );
+    let area = f.size();
 
-    let column_layout = column_layout(game_layout[3]);
-    f.render_widget(decorative_column(app, 0), column_layout[0]);
-    f.render_widget(arena_column(app, 0).widget(), column_layout[1]);
-    f.render_widget(decorative_column(app, 0), column_layout[2]);
-    f.render_widget(arena_column(app, 0).widget(), column_layout[3]);
-    f.render_widget(decorative_column(app, 0), column_layout[4]);
-    f.render_widget(arena_column(app, 0).widget(), column_layout[5]);
-    f.render_widget(decorative_column(app, 0), column_layout[6]);
-    f.render_widget(arena_column(app, 0).widget(), column_layout[7]);
-
-    let log_area = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Percentage(100), Constraint::Min(1)])
-        .split(column_layout[8]);
-    f.render_widget(text("> "), log_area[1])
-}
-
-fn game_layout(f: &mut Frame) -> Rc<[Rect]> {
-    Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(2),
-            Constraint::Min(2),
-            Constraint::Min(2),
-            Constraint::Percentage(100),
-        ])
-        .split(f.size())
-}
-
-fn column_layout(area: Rect) -> Rc<[Rect]> {
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Min(8),
-            Constraint::Min(15),
-            Constraint::Min(8),
-            Constraint::Min(15),
-            Constraint::Min(8),
-            Constraint::Min(15),
-            Constraint::Min(8),
-            Constraint::Min(15),
-            Constraint::Percentage(100),
-        ])
-        .split(area)
-}
-
-fn decorative_column<'a>(app: &'a App<'a>, column_index: u16) -> Paragraph {
-    let text = app.game.as_ref().unwrap().decorative_column(column_index);
-    let padded_block = Block::new().padding(Padding::right(1));
-    Paragraph::new(text)
-        .block(padded_block)
-        .wrap(Wrap { trim: true })
-        .style(Style::default().fg(Color::Green))
-}
-
-fn arena_column<'a>(app: &'a App<'a>, column_index: u16) -> TextArea<'a> {
-    let game = app.game.as_ref().unwrap();
-
-    let mut textarea = TextArea::new(game.arena_column_vec(column_index));
-    textarea.set_style(Style::default().fg(Color::Green));
-    textarea.set_cursor_line_style(Style::default());
-    textarea.move_cursor(CursorMove::Jump(game.cursor.0, game.cursor.1));
-    if column_index != game.active_column {
-        textarea.set_cursor_style(Style::default());
+    if area.width < MIN_WIDTH {
+        let message = format!(
+            "Terminal too narrow. Widen it to at least {MIN_WIDTH} columns, or press Q for the menu."
+        );
+        f.render_widget(text(message).wrap(Wrap { trim: true }), area);
+        return;
     }
 
-    textarea
+    // Short terminals only show part of the arena and scroll with the cursor.
+    let rows = area
+        .height
+        .saturating_sub(HEADER_HEIGHT + FOOTER_HEIGHT)
+        .min(ROW_COUNT as u16);
+    let game_layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(HEADER_HEIGHT),
+            Constraint::Length(rows),
+            Constraint::Length(FOOTER_HEIGHT),
+            Constraint::Min(0),
+        ])
+        .split(area);
+    let rows = rows as usize;
+    let first_row = game.cursor.0.saturating_sub(rows / 2).min(ROW_COUNT - rows);
+
+    f.render_widget(header(game), game_layout[0]);
+
+    let mut constraints = vec![Constraint::Length(COLUMN_WIDTH + COLUMN_GAP); COLUMN_COUNT];
+    constraints.push(Constraint::Min(LOG_WIDTH));
+    let column_layout = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints(constraints)
+        .split(game_layout[1]);
+
+    let selection = match game.status() {
+        Status::Playing => game.selection(),
+        _ => 0..0,
+    };
+    for column in 0..COLUMN_COUNT {
+        let widget = arena_column(game, column, first_row..first_row + rows, &selection);
+        f.render_widget(widget, column_layout[column]);
+    }
+    f.render_widget(log(game, rows), column_layout[COLUMN_COUNT]);
+
+    let help = match game.status() {
+        Status::Playing => {
+            "<Arrows/WASD> Move  <Tab/Shift+Tab> Next/Prev Word  <Enter> Select  <Q> Menu"
+        }
+        _ => "<Enter> New Game  <Q> Menu",
+    };
+    f.render_widget(text(help), game_layout[2]);
 }
 
-fn text(text: &str) -> Paragraph {
+fn header<'a>(game: &GameInstance) -> Paragraph<'a> {
+    let prompt = match game.status() {
+        Status::Playing => format!("Password Required ({:?})", game.difficulty),
+        Status::Won => "ACCESS GRANTED".to_string(),
+        Status::Lost => format!(
+            "TERMINAL LOCKED - the password was {}",
+            game.correct_password().to_ascii_uppercase()
+        ),
+    };
+    let attempts = format!(
+        "Attempts Remaining: {} {}",
+        game.attempts_remaining(),
+        "■ ".repeat(game.attempts_remaining() as usize)
+    );
+
+    text(vec![
+        Line::from("RobCo Mainframe (TM)"),
+        Line::from(prompt),
+        Line::from(attempts),
+    ])
+}
+
+fn arena_column<'a>(
+    game: &GameInstance,
+    column: usize,
+    rows: Range<usize>,
+    selection: &Range<usize>,
+) -> Paragraph<'a> {
+    let lines: Vec<Line> = rows
+        .map(|row| {
+            let start = GameInstance::row_start(column, row);
+            let address = game.start_address as usize + start;
+            let mut spans = vec![Span::raw(format!("0x{address:0>5X} "))];
+            spans.extend((start..start + ARENA_ROW_WIDTH).map(|index| {
+                let style = if selection.contains(&index) {
+                    Style::default().add_modifier(Modifier::REVERSED)
+                } else {
+                    Style::default()
+                };
+                Span::styled(game.char_at(index).to_string(), style)
+            }));
+            Line::from(spans)
+        })
+        .collect();
+
+    text(lines)
+}
+
+fn log<'a>(game: &GameInstance, height: usize) -> Paragraph<'a> {
+    let mut entries = game.log.clone();
+    if game.status() == Status::Playing {
+        entries.push(format!("> {}", game.text(game.selection())));
+    }
+
+    let mut lines = vec![Line::default(); height.saturating_sub(entries.len())];
+    let skipped = entries.len().saturating_sub(height);
+    lines.extend(entries.into_iter().skip(skipped).map(Line::from));
+
+    text(lines)
+}
+
+fn text<'a>(text: impl Into<ratatui::text::Text<'a>>) -> Paragraph<'a> {
     Paragraph::new(text).style(Style::default().fg(Color::Green))
 }

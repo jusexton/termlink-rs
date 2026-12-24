@@ -22,12 +22,20 @@ impl TerminalEvents {
         thread::spawn(move || loop {
             if event::poll(tick_rate).unwrap() {
                 if let event::Event::Key(key) = event::read().unwrap() {
-                    let key = Key::from(key);
-                    event_tx.send(TerminalEvent::Input(key)).unwrap();
+                    // Some platforms also report releases, which would
+                    // otherwise register every key twice.
+                    if key.kind != event::KeyEventKind::Release {
+                        let key = Key::from(key);
+                        if event_tx.send(TerminalEvent::Input(key)).is_err() {
+                            break;
+                        }
+                    }
                 }
             }
 
-            event_tx.send(TerminalEvent::Tick).unwrap();
+            if event_tx.send(TerminalEvent::Tick).is_err() {
+                break;
+            }
         });
 
         TerminalEvents { rx }
@@ -42,6 +50,7 @@ impl TerminalEvents {
 pub enum Key {
     Enter,
     Tab,
+    BackTab,
     Backspace,
     Escape,
     Left,
@@ -171,6 +180,11 @@ impl From<event::KeyEvent> for Key {
                 code: event::KeyCode::Tab,
                 ..
             } => Key::Tab,
+
+            event::KeyEvent {
+                code: event::KeyCode::BackTab,
+                ..
+            } => Key::BackTab,
 
             event::KeyEvent {
                 code: event::KeyCode::Char(c),
