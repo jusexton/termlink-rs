@@ -1,4 +1,4 @@
-# Fallout Terminal Hacking Minigame
+# termlink-rs
 
 A recreation of the terminal hacking minigame from the Fallout series, played in your own terminal. Written in Rust with [ratatui](https://ratatui.rs).
 
