@@ -24,12 +24,12 @@ cargo run --release
 
 ### Terminal size
 
-- The game board needs a window at least **102 columns** wide.
+- The game board needs a window at least **102 columns** wide, or **104** on Insane.
 - All 40 rows of the board are visible at **45 rows** or taller. Shorter windows scroll with the cursor.
 
 ## How to play
 
-One of the 15 words hidden in the memory dump is the password. You have four attempts to find it.
+One of the words hidden in the memory dump is the password. You have four attempts to find it.
 
 Each wrong guess reports its **likeness**: the number of letters that match the password _in the same position_. For example, if the password is `SALT`:
 
@@ -43,12 +43,13 @@ Guess the password to get in. Use up all four attempts and the terminal locks.
 
 ### Difficulty
 
-| Difficulty | Password length |
-| ---------- | --------------- |
-| Novice     | 4–5 letters     |
-| Advanced   | 6–7 letters     |
-| Expert     | 8–9 letters     |
-| Master     | 10–11 letters   |
+| Difficulty | Password length | Words on screen |
+| ---------- | --------------- | --------------- |
+| Novice     | 4–5 letters     | 15              |
+| Advanced   | 6–7 letters     | 15              |
+| Expert     | 8–9 letters     | 15              |
+| Master     | 10–11 letters   | 15              |
+| Insane     | 12–14 letters   | 20              |
 
 ## Controls
 
@@ -84,4 +85,4 @@ cargo fmt
 
 ### Word list
 
-The dictionary is built into the binary, so rebuild after editing `data/words.txt`. Put one lowercase word on each line, without duplicates, and keep at least 15 words of every length from 4 to 11.
+The dictionary is built into the binary, so rebuild after editing `data/words.txt`. Put one lowercase word on each line, without duplicates, and keep at least 15 words of every length from 4 to 11, and 20 of every length from 12 to 14.

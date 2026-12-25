@@ -10,7 +10,7 @@ pub const COLUMN_COUNT: usize = 4;
 pub const ROW_COUNT: usize = 40;
 pub const ARENA_ROW_WIDTH: usize = 12;
 const ARENA_SIZE: usize = COLUMN_COUNT * ROW_COUNT * ARENA_ROW_WIDTH;
-const PASSWORD_COUNT: usize = 15;
+
 const MAX_ATTEMPTS: u16 = 4;
 const BRACKET_PAIR_COUNT: usize = 10;
 const REPLENISH_CHANCE: f64 = 0.2;
@@ -28,14 +28,16 @@ pub enum Difficulty {
     Advanced,
     Expert,
     Master,
+    Insane,
 }
 
 impl Difficulty {
-    pub const ALL: [Difficulty; 4] = [
+    pub const ALL: [Difficulty; 5] = [
         Difficulty::Novice,
         Difficulty::Advanced,
         Difficulty::Expert,
         Difficulty::Master,
+        Difficulty::Insane,
     ];
 
     pub fn word_range(&self) -> Range<u8> {
@@ -44,6 +46,15 @@ impl Difficulty {
             Difficulty::Advanced => 6..8,
             Difficulty::Expert => 8..10,
             Difficulty::Master => 10..12,
+            Difficulty::Insane => 12..15,
+        }
+    }
+
+    /// How many words are hidden in the memory dump.
+    pub fn password_count(&self) -> usize {
+        match self {
+            Difficulty::Insane => 20,
+            _ => 15,
         }
     }
 
@@ -146,7 +157,7 @@ impl<'a> GameInitializer<'a> {
             .values
             .get(&self.rng.gen_range(difficulty.word_range()))
             .unwrap()
-            .choose_multiple(&mut self.rng, PASSWORD_COUNT)
+            .choose_multiple(&mut self.rng, difficulty.password_count())
             .copied()
             .collect();
         passwords.shuffle(&mut self.rng);
@@ -426,12 +437,22 @@ mod tests {
     }
 
     #[test]
+    fn every_difficulty_has_enough_words() {
+        let dictionary: Dictionary = WORDS.lines().collect();
+        for difficulty in Difficulty::ALL {
+            for length in difficulty.word_range() {
+                assert!(dictionary.values[&length].len() >= difficulty.password_count());
+            }
+        }
+    }
+
+    #[test]
     fn every_password_is_on_screen() {
         for difficulty in Difficulty::ALL {
             for _ in 0..100 {
                 let game = new_game(difficulty);
                 assert_eq!(game.arena.len(), ARENA_SIZE);
-                assert_eq!(game.words.len(), PASSWORD_COUNT);
+                assert_eq!(game.words.len(), difficulty.password_count());
                 assert!(game.words.iter().any(|(_, word)| *word == game.correct));
                 for &(start, word) in &game.words {
                     assert_eq!(
@@ -466,7 +487,7 @@ mod tests {
         // A word may sit at the very start, in which case it is already selected.
         let skipped = usize::from(starts[0] == 0);
 
-        for &start in starts.iter().cycle().skip(skipped).take(PASSWORD_COUNT + 1) {
+        for &start in starts.iter().cycle().skip(skipped).take(starts.len() + 1) {
             game.make_move(Move::NextWord);
             assert_eq!(game.cursor_index(), start);
         }
@@ -475,7 +496,7 @@ mod tests {
         game.make_move(Move::PreviousWord);
         assert_eq!(game.cursor_index(), starts[0]);
         game.make_move(Move::PreviousWord);
-        assert_eq!(game.cursor_index(), starts[PASSWORD_COUNT - 1]);
+        assert_eq!(game.cursor_index(), starts[starts.len() - 1]);
     }
 
     #[test]
@@ -521,7 +542,7 @@ mod tests {
             assert!(game.bracket_end(index).is_none());
         }
         assert!(game.words.iter().any(|(_, word)| *word == game.correct));
-        assert!(game.words.len() < PASSWORD_COUNT);
+        assert!(game.words.len() < game.difficulty.password_count());
         assert_eq!(game.attempts_remaining(), MAX_ATTEMPTS);
     }
 }

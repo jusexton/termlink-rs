@@ -14,8 +14,7 @@ use crate::game::{GameInstance, Status, ARENA_ROW_WIDTH, COLUMN_COUNT, ROW_COUNT
 const ADDRESS_WIDTH: u16 = 7;
 const COLUMN_WIDTH: u16 = ADDRESS_WIDTH + 1 + ARENA_ROW_WIDTH as u16;
 const COLUMN_GAP: u16 = 2;
-const LOG_WIDTH: u16 = 14;
-const MIN_WIDTH: u16 = COLUMN_COUNT as u16 * (COLUMN_WIDTH + COLUMN_GAP) + LOG_WIDTH;
+const MIN_LOG_WIDTH: u16 = 14;
 const HEADER_HEIGHT: u16 = 4;
 const FOOTER_HEIGHT: u16 = 1;
 
@@ -23,9 +22,14 @@ pub fn draw(f: &mut Frame, app: &App) {
     let game = app.game.as_ref().unwrap();
     let area = f.size();
 
-    if area.width < MIN_WIDTH {
+    // The log has to fit the longest password after its "> " prompt.
+    let longest_word = u16::from(game.difficulty.word_range().end - 1);
+    let log_width = MIN_LOG_WIDTH.max(longest_word + 2);
+    let min_width = COLUMN_COUNT as u16 * (COLUMN_WIDTH + COLUMN_GAP) + log_width;
+
+    if area.width < min_width {
         let message = format!(
-            "Terminal too narrow. Widen it to at least {MIN_WIDTH} columns, or press Q for the menu."
+            "Terminal too narrow. Widen it to at least {min_width} columns, or press Q for the menu."
         );
         f.render_widget(text(message).wrap(Wrap { trim: true }), area);
         return;
@@ -51,7 +55,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     f.render_widget(header(game), game_layout[0]);
 
     let mut constraints = vec![Constraint::Length(COLUMN_WIDTH + COLUMN_GAP); COLUMN_COUNT];
-    constraints.push(Constraint::Min(LOG_WIDTH));
+    constraints.push(Constraint::Min(log_width));
     let column_layout = Layout::default()
         .direction(Direction::Horizontal)
         .constraints(constraints)

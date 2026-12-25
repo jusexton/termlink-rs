@@ -41,7 +41,7 @@ mod tests {
     use ratatui::{backend::TestBackend, Terminal};
 
     use super::*;
-    use crate::event::Key;
+    use crate::{event::Key, game::Difficulty};
 
     fn screen(app: &App, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -62,6 +62,20 @@ mod tests {
             assert!(widths.iter().all(|&width| width == widths[0]));
         }
         assert!(home.contains("<Q> Quit"));
+    }
+
+    #[test]
+    fn insane_words_are_not_cut_off_in_the_log() {
+        let words = include_str!("../../data/words.txt").lines().collect();
+        let mut app = App::new(words);
+        app.difficulty = Difficulty::Insane;
+        app.handle_keypress(Key::Enter);
+        app.handle_keypress(Key::Tab);
+
+        let game = app.game.as_ref().unwrap();
+        let entry = format!("> {}", game.text(game.selection()));
+        assert!(screen(&app, 104, 45).contains(&entry));
+        assert!(screen(&app, 103, 45).contains("too narrow"));
     }
 
     #[test]
